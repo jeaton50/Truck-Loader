@@ -1,0 +1,238 @@
+{
+  "name": "a799d064-8ab7-43fe-ad0c-a09ba145949e",
+  "id": "a799d064-8ab7-43fe-ad0c-a09ba145949e",
+  "type": "Microsoft.ProcessSimple/environments/flows",
+  "properties": {
+    "apiId": "/providers/Microsoft.ProcessSimple/apis/shared_logicflows",
+    "displayName": "Quote Agent TEST - No SharePoint",
+    "description": "Production-ready flow for Quote Agent pipeline without SharePoint.",
+    "userType": "Owner",
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+
+      "triggers": {
+        "When_a_new_email_arrives_V3": {
+          "type": "ApiConnection",
+          "recurrence": {
+            "frequency": "Minute",
+            "interval": 5
+          },
+          "splitOn": "@triggerBody()?['value']",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['shared_office365']['connectionId']"
+              }
+            },
+            "method": "get",
+            "path": "/v3/Mail/OnNewEmail",
+            "queries": {
+              "folderPath": "Inbox/Quotes",
+              "fetchOnlyWithAttachment": true,
+              "includeAttachments": true
+            }
+          }
+        }
+      },
+
+      "actions": {
+
+        "Apply_to_each_attachment": {
+          "type": "Foreach",
+          "foreach": "@triggerBody()?['Attachments']",
+          "runAfter": {
+            "When_a_new_email_arrives_V3": ["Succeeded"]
+          },
+          "actions": {
+
+            "Condition_PDF_Filter": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@items('Apply_to_each_attachment')?['IsInline']",
+                      false
+                    ]
+                  },
+                  {
+                    "contains": [
+                      "@toLower(items('Apply_to_each_attachment')?['Name'])",
+                      ".pdf"
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+
+                "Get_Attachment_Content": {
+                  "type": "ApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['shared_office365']['connectionId']"
+                      }
+                    },
+                    "method": "get",
+                    "path": "/v3/Mail/@{encodeURIComponent(triggerBody()?['Id'])}/Attachments/@{encodeURIComponent(items('Apply_to_each_attachment')?['Id'])}"
+                  }
+                },
+
+                "AI_Extract": {
+                  "type": "ApiConnection",
+                  "runAfter": {
+                    "Get_Attachment_Content": ["Succeeded"]
+                  },
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['shared_aibuilder']['connectionId']"
+                      }
+                    },
+                    "method": "post",
+                    "path": "/v1.0/text/entities/custom",
+                    "body": {
+                      "prompt": "Extract structured JSON with fields: QuoteNumber, ClientName, QuoteDate, TotalAmount",
+                      "document": {
+                        "$content-type": "application/pdf",
+                        "$content": "@body('Get_Attachment_Content')?['ContentBytes']"
+                      }
+                    }
+                  }
+                },
+
+                "Safe_Parse_JSON": {
+                  "type": "ParseJson",
+                  "runAfter": {
+                    "AI_Extract": ["Succeeded"]
+                  },
+                  "inputs": {
+                    "content": "@body('AI_Extract')?['text']",
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "QuoteNumber": { "type": "string" },
+                        "ClientName": { "type": "string" },
+                        "QuoteDate": { "type": "string" },
+                        "TotalAmount": { "type": "string" }
+                      }
+                    }
+                  }
+                },
+
+                "Compose_File_Name": {
+                  "type": "Compose",
+                  "runAfter": {
+                    "Safe_Parse_JSON": ["Succeeded"]
+                  },
+                  "inputs": "@concat(coalesce(body('Safe_Parse_JSON')?['QuoteNumber'],'UNKNOWN'),'_',replace(coalesce(body('Safe_Parse_JSON')?['ClientName'],'UNKNOWN'),' ','-'),'_',formatDateTime(utcNow(),'yyyyMMdd'),'.pdf')"
+                },
+
+                "Compose_Folder_Path": {
+                  "type": "Compose",
+                  "runAfter": {
+                    "Compose_File_Name": ["Succeeded"]
+                  },
+                  "inputs": "@concat('/Quotes/',replace(coalesce(body('Safe_Parse_JSON')?['ClientName'],'UNKNOWN'),' ','-'))"
+                },
+
+                "Create_Folder": {
+                  "type": "ApiConnection",
+                  "runAfter": {
+                    "Compose_Folder_Path": ["Succeeded"]
+                  },
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['shared_onedriveforbusiness']['connectionId']"
+                      }
+                    },
+                    "method": "post",
+                    "path": "/datasets/default/folders",
+                    "body": {
+                      "path": "@outputs('Compose_Folder_Path')"
+                    }
+                  }
+                },
+
+                "Save_File": {
+                  "type": "ApiConnection",
+                  "runAfter": {
+                    "Create_Folder": ["Succeeded", "Failed"]
+                  },
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['shared_onedriveforbusiness']['connectionId']"
+                      }
+                    },
+                    "method": "post",
+                    "path": "/datasets/default/files",
+                    "queries": {
+                      "folderPath": "@outputs('Compose_Folder_Path')",
+                      "name": "@outputs('Compose_File_Name')",
+                      "nameConflict": "Rename"
+                    },
+                    "body": "@body('Get_Attachment_Content')?['ContentBytes']"
+                  }
+                }
+
+              }
+            }
+
+          }
+        },
+
+        "Move_Email_to_Processed": {
+          "type": "ApiConnection",
+          "runAfter": {
+            "Apply_to_each_attachment": ["Succeeded", "Failed"]
+          },
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['shared_office365']['connectionId']"
+              }
+            },
+            "method": "post",
+            "path": "/v2/Mail/Move/@{encodeURIComponent(triggerBody()?['Id'])}",
+            "body": {
+              "DestinationId": "Inbox/Quotes/Processed"
+            }
+          }
+        }
+
+      }
+    },
+
+    "connectionReferences": {
+      "shared_office365": {
+        "connectionName": "shared_office365",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_office365",
+        "type": "OpenApiConnection"
+      },
+      "shared_aibuilder": {
+        "connectionName": "shared_aibuilder",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_aibuilder",
+        "type": "OpenApiConnection"
+      },
+      "shared_onedriveforbusiness": {
+        "connectionName": "shared_onedriveforbusiness",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+        "type": "OpenApiConnection"
+      }
+    },
+
+    "state": "Started"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "1.0",
+  "details": {
+    "displayName": "Quote Agent TEST - No SharePoint",
+    "description": "Production-ready flow for Quote Agent pipeline without SharePoint.",
+    "createdTime": "2026-05-20T17:03:46Z",
+    "packageTelemetryId": "826df29e-5fe9-4b86-912a-1b18f79e5df9",
+    "creator": "Justin Eaton",
+    "sourceEnvironment": ""
+  },
+  "resources": {
+    "a799d064-8ab7-43fe-ad0c-a09ba145949e": {
+      "type": "Microsoft.Flow/flows",
+      "displayName": "Quote Agent TEST - No SharePoint",
+      "description": "Production-ready flow for Quote Agent pipeline without SharePoint.",
+      "id": "a799d064-8ab7-43fe-ad0c-a09ba145949e",
+      "fileName": "Microsoft.Flow/flows/a799d064-8ab7-43fe-ad0c-a09ba145949e/definition.json",
+      "configurationData": {
+        "value": {}
+      },
+      "connectionReferences": {
+        "shared_office365": {
+          "connectionName": "shared_office365",
+          "source": "Embedded",
+          "id": "/providers/Microsoft.PowerApps/apis/shared_office365",
+          "type": "OpenApiConnection"
+        },
+        "shared_aibuilder": {
+          "connectionName": "shared_aibuilder",
+          "source": "Embedded",
+          "id": "/providers/Microsoft.PowerApps/apis/shared_aibuilder",
+          "type": "OpenApiConnection"
+        },
+        "shared_onedriveforbusiness": {
+          "connectionName": "shared_onedriveforbusiness",
+          "source": "Embedded",
+          "id": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+          "type": "OpenApiConnection"
+        }
+      },
+      "dependencies": []
+    }
+  }
+}
